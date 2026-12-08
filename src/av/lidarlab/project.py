@@ -78,8 +78,34 @@ def project_points(cam, xyz, clip: bool = True):
     Returns:
         ``(uv (n, 2) float with NaN where invalid, Z (n,) depth for every point, valid bool (n,))``.
     """
-    # TODO 7: write your code here (see README).
-    raise NotImplementedError("TODO 7")
+    pts = np.asarray(xyz, dtype=np.float64).reshape(-1, 3)
+    T = cam["cam_from_vehicle"]
+    P = pts @ T[:3, :3].T + T[:3, 3]
+    X, Y, Z = P[:, 0], P[:, 1], P[:, 2]
+
+    valid = Z >= cam["near"]
+    Zs = np.where(valid, Z, 1.0)
+    a = np.where(valid, X / Zs, 0.0)
+    b = np.where(valid, Y / Zs, 0.0)
+    r2 = a * a + b * b
+    valid = valid & (r2 <= cam["r_max"] ** 2)
+
+    k1, k2, p1, p2, k3 = cam["dist"]
+    radial = 1.0 + r2 * (k1 + r2 * (k2 + r2 * k3))
+    xd = a * radial + 2.0 * p1 * a * b + p2 * (r2 + 2.0 * a * a)
+    yd = b * radial + p1 * (r2 + 2.0 * b * b) + 2.0 * p2 * a * b
+
+    K = cam["K"]
+    u = K[0, 0] * xd + K[0, 1] * yd + K[0, 2]
+    v = K[1, 1] * yd + K[1, 2]
+
+    if clip:
+        valid = valid & (u >= 0.0) & (u < cam["width"]) & (v >= 0.0) & (v < cam["height"])
+
+    uv = np.full((len(pts), 2), np.nan, dtype=np.float64)
+    uv[valid, 0] = u[valid]
+    uv[valid, 1] = v[valid]
+    return uv, Z, valid
 
 
 def project_point(cam, p, clip: bool = True):
